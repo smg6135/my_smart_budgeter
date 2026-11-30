@@ -1,3 +1,4 @@
+import type { ReceiptDebug } from '../receipt-debug';
 import type { ReceiptAiStage } from '../receipt-extraction';
 import type {
   Classification,
@@ -26,6 +27,7 @@ export async function classifyReceipt(
   _draft: ScanResult,
   _categories?: string[],
   _onStage?: (stage: ReceiptAiStage) => void,
+  _debug?: ReceiptDebug,
 ): Promise<ReceiptClassification> {
   return { status: 'unavailable', reason };
 }

@@ -127,9 +127,7 @@ test('invalid extraction never reaches category inference; unknown outputs remai
   for (const invalid of [
     'bad',
     'null',
-    JSON.stringify({ ...extraction, total: '5.001' }),
     JSON.stringify({ ...extraction, title: 'x'.repeat(121) }),
-    JSON.stringify({ ...extraction, currency: '$' }),
   ]) {
     let calls = 0;
     await assert.rejects(
@@ -225,4 +223,70 @@ test('long OCR keeps both the header and final totals; missing values never mix 
   assert.equal(result.result.amount, 5);
   assert.equal(result.result.currency, 'USD');
   assert.equal(result.needsReview, true);
+});
+
+
+test('invalid financial proposals retain summary and category but never auto-add', async () => {
+  for (const fields of [{ total: '5.001' }, { currency: '$' }, { date: 'yesterday' }]) {
+    const trace: { stage: string; data: unknown }[] = [];
+    let calls = 0;
+    const result = await runReceiptAi(document, draft, ['Other'], async () =>
+      ++calls === 1 ? JSON.stringify({ ...extraction, ...fields }) : '{"category":"c0"}',
+      undefined, undefined, (stage, data) => trace.push({ stage, data }));
+    assert.equal(calls, 2);
+    assert.equal(result.extraction?.title, extraction.title);
+    assert.equal(result.extraction?.detail, extraction.detail);
+    assert.equal(result.extraction?.total, '');
+    assert.equal(result.extraction?.currency, '');
+    assert.equal(result.extraction?.date, '');
+    assert.equal(result.approved, false);
+    assert(trace.some(event => event.stage === 'extraction:validation-error'));
+    assert(trace.some(event => event.stage === 'category:output'));
+  }
+});
+
+test('debug exposes failed inference stage without inventing an extraction', async () => {
+  const trace: string[] = [];
+  await assert.rejects(runReceiptAi(document, draft, ['Other'], async () => {
+    throw Error('Context window exceeded');
+  }, undefined, undefined, (stage) => trace.push(stage)), /Context window/);
+  assert.deepEqual(trace, ['extraction:input', 'extraction:error']);
+});
+
+
+test('extraction uses the same confidence-filtered reading order and joined rows as the parser', () => {
+  const line = (text: string, x: number, y: number, confidence = 0.99) => ({
+    text, confidence, bounds: { x, y, width: 0.2, height: 0.04 },
+  });
+  const scrambled: RecognizedReceipt = { ...document, lines: [
+    line('5.00', 0.7, 0.4),
+    line('garbled merchant and total 999.00', 0.1, 0.05, 0.2),
+    line('POCKET CAFE', 0.1, 0.1),
+    line('TOTAL USD', 0.1, 0.4),
+    line('2026-11-08', 0.1, 0.2),
+  ] };
+  const text = receiptExtractionMessages(scrambled)[1].content;
+  assert.equal(text, 'POCKET CAFE\n2026-11-08\nTOTAL USD 5.00');
+  assert.equal(parseReceiptText(scrambled).amount, 5);
+  assert.equal(parseReceiptText(scrambled).merchant, 'POCKET CAFE');
+});
+
+test('processor preserves the actual failed stage in diagnostics and requires review', async () => {
+  const events: { stage: string; data: unknown }[] = [];
+  const result = await processReceipt(file, {
+    recognize: async () => document,
+    classify: async () => { throw Error('Context window exceeded'); },
+  }, (stage, data) => events.push({ stage, data }));
+  assert.equal(result.needsReview, true);
+  assert.equal(result.audit.status, 'unavailable');
+  assert.equal(result.audit.reason, 'Receipt AI failed. Review the details.');
+  assert(events.some(event => event.stage === 'ai:error' && event.data === 'Context window exceeded'));
+  assert.equal(result.result.amount, 5);
+  assert.equal(result.result.category, '');
+  events.length = 0;
+  await assert.rejects(processReceipt(file, {
+    recognize: async () => { throw Error('Image could not be decoded'); },
+    classify: async () => { throw Error('Must not run'); },
+  }, (stage, data) => events.push({ stage, data })), /Image could not be decoded/);
+  assert.deepEqual(events, [{ stage: 'ocr:error', data: 'Image could not be decoded' }]);
 });

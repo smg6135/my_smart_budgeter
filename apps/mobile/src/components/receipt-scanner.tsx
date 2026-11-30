@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -100,6 +101,10 @@ export function ReceiptScanner({
   return (
     <Card>
       <Text style={u.h2}>Receipts</Text>
+      <Button secondary disabled={batch.processing} onPress={() => batch.setDebugMode(!batch.debugMode)}>
+        {batch.debugMode ? 'Debug on' : 'Debug'}
+      </Button>
+      {batch.debugMode && <Text style={u.body}>On-device only. Auto-add paused.</Text>}
       <View style={[u.row, { alignItems: 'stretch' }]}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Button
@@ -277,6 +282,20 @@ export function ReceiptScanner({
                           )}
                         </View>
                       ))}
+                    {!!job.debug?.length && (
+                      <View style={{ paddingVertical: 12 }}>
+                        <Text style={u.h2}>Processing trace</Text>
+                        <Image source={{ uri: job.uri }} resizeMode="contain" style={{ height: 220, width: '100%' }} accessibilityLabel="Receipt being processed" />
+                        {job.debug.map((event, index) => (
+                          <View key={index} style={{ marginBottom: 12 }}>
+                            <Text style={u.body}>{event.elapsedMs} ms ? {event.stage}</Text>
+                            <Text selectable style={[u.body, { fontSize: 12 }]}>
+                              {JSON.stringify(event.data, null, 2)}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
                     {job.status === 'error' ? (
                       <View style={u.row}>
                         <Button

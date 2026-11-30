@@ -43,6 +43,7 @@ export type ReceiptDraft = {
   exchangeRate: string;
 };
 export type ReceiptJob = ReceiptFile & {
+  debug?: import('./receipt-debug').ReceiptDebugEvent[];
   stage?: 'ocr' | 'extracting' | 'categorizing';
   status: 'pending' | 'processing' | 'ready' | 'error' | 'saved' | 'duplicate';
   result?: ScanResult;

@@ -1,6 +1,6 @@
 # Mobile testing
 
-Current source is fully device-local: Firebase/Google sign-in and the hosted backend have been removed. Android now has a bundled ML Kit OCR implementation, separate from local LLM classification. The iOS local-only changes, purchase-capture flow and screen-lock fix were built/uploaded as build 13 on November 26. Native iOS compilation/archive passed; phone acceptance and native Android verification remain pending. Do not start another native build merely to refresh documentation.
+Current source is fully device-local: Firebase/Google sign-in and the hosted backend have been removed. Android now has a bundled ML Kit OCR implementation, separate from local LLM classification. The iOS local-only changes, purchase-capture flow and screen-lock fix were built/uploaded as build 13 on November 26; extraction-first receipts and minimal copy are now uploaded as 1.0.2 (15). Native iOS compilation/archive passed; phone acceptance and native Android verification remain pending. Do not start another native build merely to refresh documentation.
 
 ## Local browser
 
@@ -33,17 +33,27 @@ Run `npm run prepare:local-ai`, then `npx expo run:android` with a current Andro
 
 ## Direct Xcode release without EAS Build
 
+### GitHub macOS runner
+
+The manual [direct TestFlight workflow](../.github/workflows/testflight-direct.yml) prepares/tests the app, generates iOS with the app-only [signing plugin](../apps/mobile/plugins/with-ios-release-signing.js), archives/exports through Xcode, verifies the IPA and uploads using Apple's altool. It does not use EAS Build or EAS Submit. Standard macOS runner usage is free for this public repository ([GitHub billing reference](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). No IPA or signing credential is published as a public workflow artifact.
+
+Signing lives in the protected `testflight` GitHub environment. Required encrypted secrets: APPLE_DISTRIBUTION_P12_BASE64, APPLE_DISTRIBUTION_P12_PASSWORD, APPLE_PROVISIONING_PROFILE_BASE64, ASC_KEY_P8, ASC_KEY_ID and ASC_ISSUER_ID. Existing credentials were transferred in memory from the authenticated credential service; no Expo login token or private-key file was committed. The environment currently permits only `release/1.0.2` deployments. Review the release branch and update the deployment branch policy explicitly for future release branches. The workflow is manual and accepts an unused `build_number`; direct build 15 has now uploaded successfully, reusing the number reserved by the quota-rejected EAS attempt. Local working files/staging remain preserved; CI builds the published release snapshot commit.
+
+The first run passed 104 TypeScript tests, three real Vision tests and the model-integrity Swift test, then stopped at a too-strict signing UUID check before archiving/upload. The check now accepts both valid UUID cases. Corrected [run 46166945515](https://github.com/smg6135/my_smart_budgeter/actions/runs/46166945515) passed archive/export, IPA verification and direct Apple upload for **1.0.2 (15)**. Signing cleanup passed. No paid upgrade was enabled; do not upload build 15 again.
+
+### Your own Mac
+
 Expo SDK is the app framework; EAS Build is an optional hosted build service. Keep Expo/native modules and use your own Mac/Xcode to avoid EAS Build quota. This Windows workstation cannot compile an iOS archive. A local Mac avoids hosted build-service usage; a hosted Mac CI runner has its own billing/quota. Apple developer membership, signing credentials and App Store Connect are still required.
 
-On a Mac, install Node 24, Xcode (including its iOS SDK), CocoaPods and Python 3. Sign in to the existing Apple developer team in Xcode Settings and enable automatic signing. Use the same bundle ID `com.mingonsong.pocketbudget` and team `8X93YF2GHJ` to update the existing app without losing device budgets. Check App Store Connect for the latest build number first; select a higher unused number. Build 14 was uploaded as 1.0.1 on November 27; choose a higher unused number.
+On a Mac, install Node 24, Xcode (including its iOS SDK), CocoaPods and Python 3. Sign in to the existing Apple developer team in Xcode Settings and enable automatic signing. Use the same bundle ID `com.mingonsong.pocketbudget` and team `8X93YF2GHJ` to update the existing app without losing device budgets. Check App Store Connect for the latest build number first; select a higher unused number. Build 15 was uploaded as 1.0.2 on November 29; choose a higher unused number.
 
 From a checkout containing all current changes:
 
 ```bash
-# Archive only; 15 is an example, check the latest Apple build number first.
-bash scripts/ios/release-testflight.sh 15 8X93YF2GHJ
+# Archive only; 16 is an example, check the latest Apple build number first.
+bash scripts/ios/release-testflight.sh 16 8X93YF2GHJ
 # Or archive and upload directly to Apple in one invocation:
-bash scripts/ios/release-testflight.sh 15 8X93YF2GHJ --upload
+bash scripts/ios/release-testflight.sh 16 8X93YF2GHJ --upload
 ```
 
 Choose one invocation, not both with the same output directory. The script checks source, runs native OCR/model-integrity tests, generates the native project from Expo configuration, installs pods and archives a signed Release device app. Optional upload uses `xcodebuild -exportArchive` with App Store Connect as destination, not EAS Submit. Archive/logs are under ignored `.tools/ios-release/<build>/`. It refuses to overwrite an archive or enable the synthetic AI smoke flag. `POCKET_IOS_BUILD_NUMBER` supplies the build number through app configuration rather than editing generated iOS files.
@@ -54,7 +64,9 @@ References: [Expo local releases](https://docs.expo.dev/guides/local-app-product
 
 ## TestFlight
 
-Latest uploaded build: **1.0.1 (14)**, November 27. The [production build](https://expo.dev/accounts/mgsong19/projects/pocket-budget/builds/81995712-7509-4499-ae5b-0e07a917c954) and [TestFlight upload](https://expo.dev/accounts/mgsong19/projects/pocket-budget/submissions/7521b204-822a-4873-88c1-61887bf1da70) both finished successfully. The downloaded signed IPA contains the expected bundle/version, capture/dedup JavaScript and native OCR/AI modules. Apple processing/tester availability was not separately confirmed. Update the existing installation when available to preserve local budgets; do not upload build 14 again.
+Latest uploaded build: **1.0.2 (15)**, November 29. [Direct build/upload](https://github.com/smg6135/my_smart_budgeter/actions/runs/46166945515) passed using a free standard GitHub macOS runner, Xcode manual signing and direct Apple upload. It includes the two-call OCR extraction/category pipeline, title/detail listings and minimal UI copy. Source: release/1.0.2 at f285ad5e310ed88438651c9133c594706796af14. Local checks passed 104 TypeScript tests, lint/typecheck and all 99 browser scenarios across the broad run and clean reruns. Apple processing/tester availability was not separately confirmed at upload completion. Update the existing installation; do not upload build 15 again.
+
+Previous uploaded build: **1.0.1 (14)**, November 27. The [production build](https://expo.dev/accounts/mgsong19/projects/pocket-budget/builds/81995712-7509-4499-ae5b-0e07a917c954) and [TestFlight upload](https://expo.dev/accounts/mgsong19/projects/pocket-budget/submissions/7521b204-822a-4873-88c1-61887bf1da70) both finished successfully. The downloaded signed IPA contains the expected bundle/version, capture/dedup JavaScript and native OCR/AI modules. Apple processing/tester availability was not separately confirmed. Update the existing installation when available to preserve local budgets; do not upload build 14 again.
 
 Build 14 adds per-budget category bubbles (add/? removal) in Settings, active-list local LLM classification for OCR text/typed entries/alerts and an updated native iOS generation bridge. Historical entries keep removed labels. All 97 TypeScript tests, lint/typecheck and 33 focused browser checks pass. Configurable-prompt accuracy remains a physical-device acceptance item. A post-snapshot correction to the download-status separator is in source only and does not warrant another native build.
 

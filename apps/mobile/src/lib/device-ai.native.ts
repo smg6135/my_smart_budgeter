@@ -1,3 +1,5 @@
+import type { ReceiptDebug } from '../receipt-debug';
+import { receiptError } from '../receipt-debug';
 import {
   runReceiptAi,
   receiptExtractionSchema,
@@ -205,6 +207,7 @@ export async function classifyReceipt(
   draft: ScanResult,
   categories: string[] = [...expenseCategories],
   onStage?: (stage: ReceiptAiStage) => void,
+  debug?: ReceiptDebug,
 ): Promise<ReceiptAiResult> {
   try {
     const check = lifecycle.checkpoint();
@@ -221,9 +224,10 @@ export async function classifyReceipt(
     check();
     if (!availability.available)
       return { status: 'unavailable', reason: availability.reason || missing };
-    return await runReceiptAi(document, draft, categories, generate, check, onStage);
-  } catch {
-    return { status: 'unavailable', reason: 'Check the receipt details.', approved: false };
+    return await runReceiptAi(document, draft, categories, generate, check, onStage, debug);
+  } catch (error) {
+    debug?.('ai:error', receiptError(error));
+    return { status: 'unavailable', reason: 'Receipt AI failed. Review the details.', approved: false };
   }
 }
 export async function chatOnDevice(messages: Message[], currency: string): Promise<ChatResult> {

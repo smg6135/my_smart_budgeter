@@ -14,6 +14,6 @@ with zipfile.ZipFile(ipa) as archive:
     assert info['CFBundleVersion'] == os.environ['POCKET_IOS_BUILD_NUMBER']
     assert info['CFBundleShortVersionString'] == expected
     bundle = archive.read(info_path.rsplit('/', 1)[0] + '/main.jsbundle')
-    for marker in [b'expenseText', b'receiptMerchant', b'Quick detail']:
+    for marker in [b'expenseText', b'receiptMerchant', b'Quick detail', b'Processing trace', b'Debug on']:
         assert marker in bundle, marker
 print('Verified signed release', expected, info['CFBundleVersion'])

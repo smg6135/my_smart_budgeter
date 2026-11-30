@@ -52,6 +52,7 @@ export function useReceipts(
   notify: (text: string) => void,
   onAnalyzed: (jobs: ReceiptJob[]) => void,
 ) {
+  const [debugMode, setDebugMode] = useState(false);
   const [jobs, setJobs] = useState<ReceiptJob[]>([]),
     [processing, setProcessing] = useState(false),
     [completedBatch, setCompletedBatch] = useState(0),
@@ -106,7 +107,14 @@ export function useReceipts(
         targets,
         async (job) => {
           if (!mounted.current || generation.current !== epoch) return;
-          patch(job.id, { status: 'processing', error: undefined, reviewError: undefined });
+          const started = Date.now();
+          const events: NonNullable<ReceiptJob['debug']> = [];
+          const debug = debugMode ? (stage: string, data: unknown) => {
+            events.push({ stage, elapsedMs: Date.now() - started, data });
+            if (mounted.current && generation.current === epoch)
+              patch(job.id, { debug: [...events] });
+          } : undefined;
+          patch(job.id, { status: 'processing', error: undefined, reviewError: undefined, debug: debugMode ? [] : undefined });
           try {
             await foreground();
             // Keep the base64 buffer out of the OCR/model async frame.
@@ -127,17 +135,19 @@ export function useReceipts(
                 await foreground();
                 return classifyReceipt(document, draft, activeCategories(stateRef.current!), (stage) => {
                   if (mounted.current && generation.current === epoch) patch(job.id, { stage });
-                });
+                }, debug);
               },
-            });
+            }, debug);
             if (mounted.current && generation.current === epoch)
               patch(job.id, {
                 status: 'ready',
                 ...output,
+                needsReview: debugMode || output.needsReview,
                 fingerprint,
                 draft: receiptDraft(output.result),
               });
           } catch (e) {
+            debug?.('error', message(e));
             if (mounted.current && generation.current === epoch)
               patch(job.id, {
                 status: job.result ? 'ready' : 'error',
@@ -229,6 +239,12 @@ export function useReceipts(
     await analyze(targets);
   }
   return {
+    debugMode,
+    setDebugMode: (value: boolean) => {
+      if (active.current) return;
+      setDebugMode(value);
+      if (!value) change((old) => old.map(({ debug: _debug, ...job }) => job));
+    },
     jobs,
     deviceOcr: Platform.OS === 'ios' || Platform.OS === 'android',
     deviceOcrAvailable,

@@ -1,10 +1,12 @@
+import type { ReceiptDebug } from './receipt-debug';
+import { receiptError } from './receipt-debug';
 import type { ScanResult } from './api';
 import type { ReceiptClassification } from './classification';
 import { categoryRequest } from './category-prompt';
 import { parseAmount, supportedCurrency } from './currency';
 import { validDate } from './finance';
 import { receiptReviewMatches, type LocalMessage } from './local-ai-prompts';
-import type { RecognizedReceipt } from './receipt-text';
+import { receiptTextRows, type RecognizedReceipt } from './receipt-text';
 
 export type ReceiptExtraction = {
   title: string;
@@ -26,7 +28,7 @@ export const receiptExtractionSchema = {
   additionalProperties: false,
 };
 export function receiptExtractionMessages(document: RecognizedReceipt): LocalMessage[] {
-  const text = document.lines.map((line) => line.text).join('\n');
+  const text = receiptTextRows(document).join('\n');
   return [
     {
       role: 'system',
@@ -81,12 +83,38 @@ export async function runReceiptAi(
   generate: (messages: LocalMessage[], schema: object) => Promise<string>,
   checkpoint: () => void = () => {},
   onStage: (stage: ReceiptAiStage) => void = () => {},
+  debug?: ReceiptDebug,
 ): Promise<ReceiptAiResult> {
   checkpoint();
   onStage('extracting');
-  const extraction = readReceiptExtraction(
-    await generate(receiptExtractionMessages(document), receiptExtractionSchema),
-  );
+  const infer = async (stage: string, messages: LocalMessage[], schema: object) => {
+    debug?.(stage + ':input', messages);
+    try {
+      const output = await generate(messages, schema);
+      debug?.(stage + ':output', output);
+      return output;
+    } catch (error) {
+      debug?.(stage + ':error', receiptError(error));
+      throw error;
+    }
+  };
+  const raw = await infer('extraction', receiptExtractionMessages(document), receiptExtractionSchema);
+  let extraction: ReceiptExtraction;
+  let financialError: string | undefined;
+  try {
+    extraction = readReceiptExtraction(raw);
+  } catch (error) {
+    debug?.('extraction:validation-error', receiptError(error));
+    // Retain a valid semantic summary, but discard all financial proposals together.
+    // Structural/summary errors still fail; money is never repaired by guessing.
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw error;
+    for (const field of ['total', 'currency', 'date'])
+      if (typeof value[field] !== 'string') throw error;
+    extraction = readReceiptExtraction(JSON.stringify({ ...value, total: '', currency: '', date: '' }));
+    financialError = receiptError(error);
+  }
+  debug?.('extraction:validated', extraction);
   checkpoint();
   // A fresh request sees the structured summary only, never raw OCR or financial fields.
   const request = categoryRequest(
@@ -95,21 +123,24 @@ export async function runReceiptAi(
   );
   try {
     onStage('categorizing');
-    const category = request.read(await generate(request.messages, request.schema));
+    const category = request.read(await infer('category', request.messages, request.schema));
     checkpoint();
     const approved =
       category.status === 'classified' &&
+      !financialError &&
       !!extraction.detail &&
       receiptReviewMatches(JSON.stringify(extraction), draft);
+    debug?.('category:validated', { ...category, approved });
     return {
       ...category,
       extraction,
       approved,
       ...(!approved && category.status === 'classified'
-        ? { reason: 'Check the extracted details and financial fields against the receipt.' }
+        ? { reason: financialError || 'Check the extracted details and financial fields against the receipt.' }
         : {}),
     };
-  } catch {
+  } catch (error) {
+    debug?.('category:error', receiptError(error));
     checkpoint(); // Cancellation must invalidate the whole job, not preserve a late result.
     return {
       status: 'unavailable',
